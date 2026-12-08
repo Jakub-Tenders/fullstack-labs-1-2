@@ -94,3 +94,55 @@
 
 3. **Why does Next.js refuse a function as a prop (break 1) and a `server-only` import in a Client Component (break 2)?**
    The props of a Client Component that come from a Server Component are serialized into the RSC payload, which is data sent to the browser. A function is code with its closure: it cannot be turned into data and rebuilt in the browser, so Next.js refuses it. The browser can only receive values such as strings, numbers, arrays and plain objects. A Client Component is bundled into the JavaScript sent to the browser. `lib/movies.ts` imports `server-only` to say that this code must never be sent there, because it reads server variables and calls a private API. So the build fails when a Client Component uses it. If the import is not used, it is removed from the bundle and the build passes.
+
+## Lab 4, part 2
+
+| Page | `fetch` option | Build output expected | Real build output |
+|---|---|---|---|
+| `/movies` | `next: { revalidate: 10 }` | ○ with `10s` | `○ /movies  10s  1y` |
+| `/movies/[id]` | `cache: "force-cache"` | ● | `● /movies/1` ... `● /movies/6` |
+
+Home page timings (`time_starttransfer time_total`): about `2.5 2.5` without `<Suspense>`, about `0.05 2.5` with `<Suspense>`, and `0.07 1.58` with `Promise.all`.
+
+1. **Strategy of each page.**
+   * `/` is SSR (ƒ): the votes change all the time, so they are fetched with `no-store` on every request, and the slow part is streamed.
+   * `/movies` is ISR (○, 10s): the list rarely changes, so it is prerendered and regenerated at most every 10 seconds.
+   * `/movies/[id]` is SSG (●): a movie never changes, so one page per movie is built once with `force-cache`.
+   * `/movies-client` is CSR: the HTML only has "Loading movies...", and the browser fetches the list. It is only there to compare.
+
+2. **The 8 calls after `rm -rf .next/cache`.**
+   `GET /api/movies` for `generateStaticParams` (with `force-cache`), `GET /api/movies` for the page `/movies` (with `revalidate: 10`, so a different cache entry), then `GET /api/movies/1` to `/6`, one per movie page. `generateMetadata` and the page share the same call.
+
+3. **What each change improves.**
+   `<Suspense>` improves the first byte only: the heading and the fallback are sent at once, but the list still waits 2.5 s. `Promise.all` improves the total: the two requests run together, so the wait is the slowest one (1.5 s) instead of the sum (2.5 s).
+
+4. **When the API is down.**
+
+| Page | What you see | Why |
+|---|---|---|
+| `/movies` | The list still works | ISR: the last good version is served. The regeneration fails in the background |
+| `/movies/2` | The movie still works | SSG: the HTML was made at build time, there is no call |
+| `/` | The heading and "Counting the votes...", then the error boundary. `fetch failed` in the terminal of the app | SSR: it fetches on each request. The status 200 was already sent with the first byte |
+| `/movies-client` | "Loading movies...", then the error message | CSR: the browser's request fails, and the `catch` shows the message |
+
+## Lab 5, part 1
+
+1. **400 for `/api/movies/abc`, 404 for `/api/movies/99`.**
+   `abc` is not a valid id, so the request itself is wrong: 400, the client must fix it. `99` is a valid id, but no movie has it: 404, the request is fine but the resource does not exist. The client knows if it sent a bad request or asked for something missing.
+
+2. **Why `TopMovies` calls `getVotes()` and not `fetch("http://localhost:3000/api/votes")`.**
+   `TopMovies` already runs on the server, so it can call the data layer directly. A `fetch` to its own API would add an HTTP round trip for nothing, need the full URL of the server, and fail during the build, where no server is listening.
+
+3. **No more `NEXT_PUBLIC_` and CORS, and `POST /api/movies`.**
+   The page and the API are now on the same origin, so the browser can use a relative URL (`/api/movies`): no address to configure and no CORS. `curl -i -X POST http://localhost:3000/api/movies` answers `405 Method Not Allowed` with an empty body, because `app/api/movies/route.ts` only exports `GET`.
+
+## Lab 5, part 2
+
+1. **Why the API validates the rating.**
+   Anyone can call the API without the form, so the server cannot trust what it receives. The checks of the form are only for comfort. For example: `curl -i -X POST -H "Content-Type: application/json" -d '{"author":"Sam","rating":7,"text":"Way too good to be true."}' http://localhost:3000/api/movies/2/reviews` gets a 422.
+
+2. **Without `revalidatePath`, and what `router.refresh()` does.**
+   Without `revalidatePath`, the review is written to `data/reviews.json`, but `/movies/2` keeps serving the HTML of the build (`x-nextjs-cache: HIT`), so the review does not appear. `router.refresh()` asks the server for the current page again and updates it without a full reload, keeping the state of the browser. It does not clear the cache itself: if the page was not revalidated, it gets the old version again.
+
+3. **What changes with Prisma in session 9.**
+   Only `lib/movies.ts` changes: the functions keep their names and types, but use Prisma queries instead of reading and writing `data/*.json`. The pages, the components, the Route Handlers, `lib/http.ts` and `lib/validate.ts` do not change.
