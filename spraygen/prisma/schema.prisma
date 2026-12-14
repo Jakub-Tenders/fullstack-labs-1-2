@@ -1,0 +1,27 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Problem {
+  id          Int    @id @default(autoincrement())
+  // In the URL (/problems/crimp-ladder): two problems cannot share it
+  slug        String @unique
+  title       String
+  setterName  String
+  targetGrade String
+  holdStyle   String
+  send        Send?
+}
+
+// How many climbers sent a problem. One row per problem: the problem id is also
+// the primary key. Cascade: deleting a problem deletes its counter.
+model Send {
+  problemId Int     @id
+  count     Int     @default(0)
+  problem   Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+}
