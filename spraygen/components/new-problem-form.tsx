@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { GRADES, HOLD_STYLES, type FieldErrors, type Problem } from "@/lib/problem-schema";
 
-// Calls POST /api/problems from the browser, then opens the new problem
-export function NewProblemForm() {
+// Without a problem: POST /api/problems. With one (the edit page): PUT /api/problems/[slug].
+// Then opens the problem.
+export function NewProblemForm({ problem }: { problem?: Problem }) {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,8 +21,8 @@ export function NewProblemForm() {
     const form = new FormData(event.currentTarget);
 
     try {
-      const res = await fetch("/api/problems", {
-        method: "POST",
+      const res = await fetch(problem ? `/api/problems/${problem.slug}` : "/api/problems", {
+        method: problem ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(Object.fromEntries(form)),
       });
@@ -34,9 +35,9 @@ export function NewProblemForm() {
         return;
       }
 
-      const problem = data as Problem;
+      const saved = data as Problem;
       // The server called revalidatePath("/problems"); refresh() drops the client router cache too
-      router.push(`/problems/${problem.slug}`);
+      router.push(`/problems/${saved.slug}`);
       router.refresh();
     } catch {
       setError("Could not reach the server. Check your connection.");
@@ -53,15 +54,15 @@ export function NewProblemForm() {
       )}
 
       <Field label="Title" name="title" error={fieldErrors.title}>
-        <input id="title" name="title" required className="rounded border px-2 py-1" />
+        <input id="title" name="title" defaultValue={problem?.title} required className="rounded border px-2 py-1" />
       </Field>
 
       <Field label="Setter name" name="setterName" error={fieldErrors.setterName}>
-        <input id="setterName" name="setterName" required className="rounded border px-2 py-1" />
+        <input id="setterName" name="setterName" defaultValue={problem?.setterName} required className="rounded border px-2 py-1" />
       </Field>
 
       <Field label="Grade" name="targetGrade" error={fieldErrors.targetGrade}>
-        <select id="targetGrade" name="targetGrade" defaultValue="V3" className="rounded border px-2 py-1">
+        <select id="targetGrade" name="targetGrade" defaultValue={problem?.targetGrade ?? "V3"} className="rounded border px-2 py-1">
           {GRADES.map((grade) => (
             <option key={grade}>{grade}</option>
           ))}
@@ -69,7 +70,7 @@ export function NewProblemForm() {
       </Field>
 
       <Field label="Hold style" name="holdStyle" error={fieldErrors.holdStyle}>
-        <select id="holdStyle" name="holdStyle" defaultValue="Crimps" className="rounded border px-2 py-1">
+        <select id="holdStyle" name="holdStyle" defaultValue={problem?.holdStyle ?? "Crimps"} className="rounded border px-2 py-1">
           {HOLD_STYLES.map((style) => (
             <option key={style}>{style}</option>
           ))}
@@ -81,7 +82,7 @@ export function NewProblemForm() {
         disabled={submitting}
         className="self-start rounded border px-4 py-2 font-semibold disabled:opacity-50"
       >
-        {submitting ? "Saving..." : "Create problem"}
+        {submitting ? "Saving..." : problem ? "Save changes" : "Create problem"}
       </button>
     </form>
   );
