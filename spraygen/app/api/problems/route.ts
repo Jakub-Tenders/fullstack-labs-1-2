@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
 import { apiError, internalError } from "@/lib/api-errors";
 import { GRADES, isGrade, validateNewProblem } from "@/lib/problem-schema";
-import { createProblem, DuplicateProblemError, getProblems } from "@/lib/problems";
+import { createProblem, getProblems } from "@/lib/problems";
 
 // GET /api/problems?grade=V3
 // 200: Problem[] (can be empty) | 400: unknown grade
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/problems  { title, setterName, targetGrade, holdStyle }
-// 201: Problem | 400: not JSON / not an object | 422: invalid fields or duplicate title
+// 201: Problem | 400: not JSON / not an object | 422: invalid fields | 409: title already used
 export async function POST(request: NextRequest) {
   let body: unknown;
   try {
@@ -42,14 +42,12 @@ export async function POST(request: NextRequest) {
 
   try {
     const problem = await createProblem(result.data);
+    if (!problem) {
+      return apiError(409, "DUPLICATE_TITLE", "A problem with this title already exists.");
+    }
     revalidatePath("/problems");
     return NextResponse.json(problem, { status: 201 });
   } catch (error) {
-    if (error instanceof DuplicateProblemError) {
-      return apiError(422, "VALIDATION_ERROR", "Some fields are invalid.", {
-        title: "A problem with this title already exists.",
-      });
-    }
     return internalError(error);
   }
 }

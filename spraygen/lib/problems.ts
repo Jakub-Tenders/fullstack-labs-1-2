@@ -1,48 +1,79 @@
+// PostgreSQL through Prisma replaces data/problems.json, with the same functions.
 import "server-only";
-
-import { readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { Prisma } from "@/generated/prisma/client";
+import { prisma } from "@/lib/prisma";
 import { slugify, type NewProblem, type Problem } from "@/lib/problem-schema";
 
 export type { Problem } from "@/lib/problem-schema";
 
-// Read at request time (not imported), so problems written by POST show up
-// without a rebuild.
-const DATA_FILE = path.join(process.cwd(), "data", "problems.json");
-
 // Slugs that would collide with a static route under /problems
 const RESERVED_SLUGS = ["new"];
 
-export class DuplicateProblemError extends Error {}
-
-async function readAll(): Promise<Problem[]> {
-  const text = await readFile(DATA_FILE, "utf8");
-  return JSON.parse(text) as Problem[];
+// P2025: no row matches the where clause. P2003: the problemId points to no problem.
+// P2002: a @unique value (the slug) is already used.
+function hasCode(err: unknown, code: "P2025" | "P2003" | "P2002"): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === code;
 }
 
 // Simulates a slow database query
 export async function getProblems(grade?: string): Promise<Problem[]> {
   await new Promise((resolve) => setTimeout(resolve, 1000));
-  const all = await readAll();
-  return grade ? all.filter((problem) => problem.targetGrade === grade) : all;
+  return prisma.problem.findMany({
+    where: grade ? { targetGrade: grade } : {},
+    orderBy: { id: "asc" },
+  });
 }
 
 export async function getProblem(slug: string): Promise<Problem | undefined> {
-  const all = await readAll();
-  return all.find((problem) => problem.slug === slug);
+  return (await prisma.problem.findUnique({ where: { slug } })) ?? undefined;
 }
 
-export async function createProblem(input: NewProblem): Promise<Problem> {
-  const all = await readAll();
+// undefined: the slug is already used
+export async function createProblem(input: NewProblem): Promise<Problem | undefined> {
   const slug = slugify(input.title);
-
-  if (RESERVED_SLUGS.includes(slug) || all.some((problem) => problem.slug === slug)) {
-    throw new DuplicateProblemError(`A problem with the slug "${slug}" already exists`);
+  if (RESERVED_SLUGS.includes(slug)) return undefined;
+  try {
+    return await prisma.problem.create({ data: { slug, ...input } });
+  } catch (err) {
+    if (hasCode(err, "P2002")) return undefined;
+    throw err;
   }
+}
 
-  const id = all.reduce((max, problem) => Math.max(max, problem.id), 0) + 1;
-  const problem: Problem = { id, slug, ...input };
+// PUT replaces the title, the setter, the grade and the hold style. The slug stays
+// the same, so the URL of the problem does not change. undefined: no such problem
+export async function updateProblem(slug: string, input: NewProblem): Promise<Problem | undefined> {
+  try {
+    return await prisma.problem.update({ where: { slug }, data: input });
+  } catch (err) {
+    if (hasCode(err, "P2025")) return undefined;
+    throw err;
+  }
+}
 
-  await writeFile(DATA_FILE, `${JSON.stringify([...all, problem], null, 2)}\n`);
-  return problem;
+export async function deleteProblem(slug: string): Promise<boolean> {
+  const { count } = await prisma.problem.deleteMany({ where: { slug } });
+  return count === 1;
+}
+
+// How many climbers sent the problem: 0 when nobody has yet
+export async function getSends(problemId: number): Promise<number> {
+  const send = await prisma.send.findUnique({ where: { problemId } });
+  return send?.count ?? 0;
+}
+
+// One more send. One INSERT ... ON CONFLICT DO UPDATE: 20 sends at the same time
+// give 20 more, not fewer. undefined: no such problem
+export async function addSend(problemId: number): Promise<number | undefined> {
+  try {
+    const send = await prisma.send.upsert({
+      where: { problemId },
+      create: { problemId, count: 1 },
+      update: { count: { increment: 1 } },
+    });
+    return send.count;
+  } catch (err) {
+    if (hasCode(err, "P2003")) return undefined;
+    throw err;
+  }
 }
