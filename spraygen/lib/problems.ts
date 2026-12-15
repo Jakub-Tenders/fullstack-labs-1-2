@@ -1,10 +1,10 @@
 // PostgreSQL through Prisma replaces data/problems.json, with the same functions.
 import "server-only";
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma, type AscentLog as AscentLogRow } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { slugify, type NewProblem, type Problem } from "@/lib/problem-schema";
+import { slugify, type AscentLog, type NewAscentLog, type NewProblem, type Problem } from "@/lib/problem-schema";
 
-export type { Problem } from "@/lib/problem-schema";
+export type { AscentLog, Problem } from "@/lib/problem-schema";
 
 // Slugs that would collide with a static route under /problems
 const RESERVED_SLUGS = ["new"];
@@ -76,4 +76,25 @@ export async function addSend(problemId: number): Promise<number | undefined> {
     if (hasCode(err, "P2003")) return undefined;
     throw err;
   }
+}
+
+// The row has a Date; the API and the pages use an ISO string
+function toAscentLog(row: AscentLogRow): AscentLog {
+  return { ...row, createdAt: row.createdAt.toISOString() };
+}
+
+// The logs of a problem, newest first
+export async function getAscentLogs(problemId: number): Promise<AscentLog[]> {
+  const rows = await prisma.ascentLog.findMany({ where: { problemId }, orderBy: { createdAt: "desc" } });
+  return rows.map(toAscentLog);
+}
+
+export async function createAscentLog(problemId: number, input: NewAscentLog): Promise<AscentLog> {
+  return toAscentLog(await prisma.ascentLog.create({ data: { problemId, ...input } }));
+}
+
+// problemId in the where: a log is only reachable through its own problem
+export async function deleteAscentLog(problemId: number, logId: number): Promise<boolean> {
+  const { count } = await prisma.ascentLog.deleteMany({ where: { id: logId, problemId } });
+  return count === 1;
 }

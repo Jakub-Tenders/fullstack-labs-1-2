@@ -64,3 +64,47 @@ export function validateNewProblem(
   if (Object.keys(fields).length > 0) return { ok: false, fields };
   return { ok: true, data: { title, setterName, targetGrade, holdStyle } };
 }
+
+// What a climber writes about a problem
+export type AscentLog = {
+  id: number;
+  problemId: number;
+  climberName: string;
+  suggestedGrade: string;
+  rating: number; // 1 to 5
+  betaNotes: string;
+  createdAt: string; // ISO 8601
+};
+
+// id, problemId and createdAt are chosen by the server
+export type NewAscentLog = Pick<AscentLog, "climberName" | "suggestedGrade" | "rating" | "betaNotes">;
+
+export type LogFieldErrors = Partial<Record<keyof NewAscentLog, string>>;
+
+// Checks a parsed JSON object. Unknown keys never copied
+export function validateNewAscentLog(
+  body: Record<string, unknown>,
+): { ok: true; data: NewAscentLog } | { ok: false; fields: LogFieldErrors } {
+  const fields: LogFieldErrors = {};
+
+  const climberName = typeof body.climberName === "string" ? body.climberName.trim() : "";
+  const suggestedGrade = typeof body.suggestedGrade === "string" ? body.suggestedGrade : "";
+  const rating = body.rating;
+  const betaNotes = typeof body.betaNotes === "string" ? body.betaNotes.trim() : "";
+
+  if (climberName.length < 1 || climberName.length > 40) {
+    fields.climberName = "The climber name must be between 1 and 40 characters.";
+  }
+  if (!isGrade(suggestedGrade)) {
+    fields.suggestedGrade = `The grade must be one of ${GRADES.join(", ")}.`;
+  }
+  if (typeof rating !== "number" || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+    fields.rating = "The rating must be a whole number from 1 to 5.";
+  }
+  if (betaNotes.length < 1 || betaNotes.length > 500) {
+    fields.betaNotes = "The beta notes must be between 1 and 500 characters.";
+  }
+
+  if (Object.keys(fields).length > 0) return { ok: false, fields };
+  return { ok: true, data: { climberName, suggestedGrade, rating: rating as number, betaNotes } };
+}

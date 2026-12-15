@@ -1,4 +1,4 @@
-// npm run reset-data: empties the two tables, then inserts data/seed/*.json.
+// npm run reset-data: empties the three tables, then inserts data/seed/*.json.
 // Runs outside Next.js, so it creates its own client instead of importing lib/prisma.ts.
 import "dotenv/config";
 import { readFile } from "node:fs/promises";
@@ -27,7 +27,7 @@ async function main() {
   const problems = await seed<SeedProblem[]>("problems.json");
   const sends = await seed<SeedSend[]>("sends.json");
 
-  await prisma.$executeRaw`TRUNCATE TABLE "Send", "Problem" RESTART IDENTITY`;
+  await prisma.$executeRaw`TRUNCATE TABLE "AscentLog", "Send", "Problem" RESTART IDENTITY`;
   await prisma.problem.createMany({ data: problems });
   // Inserting explicit ids does not move the sequence: the next new problem would get id 1
   await prisma.$executeRaw`SELECT setval(pg_get_serial_sequence('"Problem"', 'id'), (SELECT MAX(id) FROM "Problem"))`;

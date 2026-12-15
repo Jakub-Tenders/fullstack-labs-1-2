@@ -16,6 +16,7 @@ model Problem {
   targetGrade String
   holdStyle   String
   send        Send?
+  logs        AscentLog[]
 }
 
 // How many climbers sent a problem. One row per problem: the problem id is also
@@ -24,4 +25,19 @@ model Send {
   problemId Int     @id
   count     Int     @default(0)
   problem   Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+}
+
+// What a climber writes about a problem: one-to-many, a problem has many logs.
+// Cascade: deleting a problem deletes its logs.
+model AscentLog {
+  id             Int      @id @default(autoincrement())
+  climberName    String
+  suggestedGrade String
+  rating         Int
+  betaNotes      String
+  createdAt      DateTime @default(now())
+  problemId      Int
+  problem        Problem  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@index([problemId])
 }
